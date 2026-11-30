@@ -63,6 +63,13 @@ class CatalogoDB extends Dexie {
 
 export const db = new CatalogoDB()
 
+// ── Lançamentos ──────────────────────────────────────────────────────────────
+// Os mais recentes pela data (não pelo código). Datas inválidas ("NaT") ficam de fora.
+export function buscarLancamentos(limite: number): Promise<Produto[]> {
+  return db.produtos.orderBy('data_lancamento').reverse()
+    .filter(p => /^\d{4}-/.test(p.data_lancamento || '')).limit(limite).toArray()
+}
+
 // ── Cadastro ─────────────────────────────────────────────────────────────────
 export async function isCadastrado(): Promise<boolean> {
   return (await db.cadastro.count()) > 0

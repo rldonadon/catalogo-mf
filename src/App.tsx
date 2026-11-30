@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import './App.css'
 import HomeInicio from './HomeInicio'
-import { db, buscarProdutos, sincronizarCatalogo, precisaAtualizar,
+import { db, buscarProdutos, buscarLancamentos, sincronizarCatalogo, precisaAtualizar,
          isCadastrado, getCadastro, salvarCadastro, resetarCadastro, type Produto, type Informativo } from './db'
 import { jsPDF } from 'jspdf'
 import { carregarImagemPrivada, buscarImagensProduto, buscarImagemFigura } from './images'
@@ -111,9 +111,7 @@ function TelaBusca({ navigate, instalarPWA }: { navigate: (t: Tela, p?: string) 
 
   useEffect(() => {
     db.produtos.orderBy('grupo').uniqueKeys().then(k => setGrupos(k.map(String).filter(Boolean)))
-    // só datas válidas ("NaT" ficaria na frente na ordenação)
-    db.produtos.orderBy('data_lancamento').reverse()
-      .filter(p => /^\d{4}-/.test(p.data_lancamento || '')).limit(6).toArray().then(setLancamentos)
+    buscarLancamentos(6).then(setLancamentos)
   }, [])
 
   const buscar = useCallback(async (q: string) => {
@@ -1338,7 +1336,7 @@ function TelaSobre({ onVoltar }: { onVoltar: () => void }) {
       <div className="sobre-logo-card">
         <img src={BASE_LOGO} alt="MF Logo" className="sobre-logo" onError={e => { (e.target as HTMLImageElement).style.display='none' }} />
         <strong>MF SISTEMAS AUTOMOTIVOS</strong>
-        <span>Catálogo Digital • Versão 7.4.0</span>
+        <span>Catálogo Digital • Versão 7.4.1</span>
       </div>
       <div className="sobre-card"><h3>🏢 A Nossa Empresa</h3><p>MF Freios é referência em reposição de autopeças para linha pesada — caminhões, ônibus, carretas e cavalos mecânicos. Especializada em freios a ar para Mercedes-Benz, Scania, Volvo, Ford, Volkswagen e Iveco.</p></div>
       <div className="sobre-card"><h3>✨ Nossos Diferenciais</h3>
@@ -1366,8 +1364,7 @@ function TelaLancamentos({ navigate, onVoltar }: { navigate: (t: Tela, p?: strin
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    db.produtos.filter(p => !!p.data_lancamento).reverse().limit(50).toArray()
-      .then(r => { setProdutos(r); setLoading(false) })
+    buscarLancamentos(50).then(r => { setProdutos(r); setLoading(false) })
   }, [])
 
   return (
@@ -1574,7 +1571,7 @@ function Drawer({ isOpen, onClose, navigate, theme, toggleTheme, instalarPWA, on
         </div>
         <div className="drawer-footer">
           <span>MF Freios © 2026</span>
-          <span>Versão 7.4.0</span>
+          <span>Versão 7.4.1</span>
         </div>
       </div>
 
