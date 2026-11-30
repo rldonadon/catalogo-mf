@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import './App.css'
+import HomeInicio from './HomeInicio'
 import { db, buscarProdutos, sincronizarCatalogo, precisaAtualizar,
          isCadastrado, getCadastro, salvarCadastro, resetarCadastro, type Produto, type Informativo } from './db'
 import { jsPDF } from 'jspdf'
@@ -9,7 +10,6 @@ import { WHATSAPP_NUMS, TELEFONES, EMAILS_CONTATO, ENDERECO, SISTEMAS_FIGURA, WE
 import { relacionadosDoCatalogo, REL_TITULOS, type RelItem, type RelTipo } from './relacionados'
 
 const BASE_LOGO = `${import.meta.env.BASE_URL}logo.png`
-const BASE_BANNER = `${import.meta.env.BASE_URL}caminhao_banner.png`
 
 // ═══════════════════════════════════════════════════════════
 //  TYPES
@@ -17,7 +17,6 @@ const BASE_BANNER = `${import.meta.env.BASE_URL}caminhao_banner.png`
 type Tela = 'busca' | 'figura' | 'favoritos' | 'orcamento' | 'info' |
             'produto' | 'cadastro' | 'contato' | 'sobre' | 'lancamentos' |
             'mensagens' | 'politica' | 'idioma'
-type AbaHome = 'busca' | 'marca' | 'grupo'
 
 // ═══════════════════════════════════════════════════════════
 //  HOOK: Imagem autenticada
@@ -79,10 +78,11 @@ function ProdutoCard({ p, onClick }: { p: Produto; onClick: () => void }) {
 //  TELA: BUSCA
 // ═══════════════════════════════════════════════════════════
 function TelaBusca({ navigate, instalarPWA }: { navigate: (t: Tela, p?: string) => void; instalarPWA: () => void }) {
-  const [aba, setAba] = useState<AbaHome>('busca')
+  const [filtro, setFiltro] = useState('')
+  const [verCategorias, setVerCategorias] = useState(false)
+  const [lancamentos, setLancamentos] = useState<Produto[]>([])
   const [termo, setTermo] = useState('')
   const [produtos, setProdutos] = useState<Produto[]>([])
-  const [marcas, setMarcas] = useState<string[]>([])
   const [grupos, setGrupos] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [ordenacao, setOrdenacao] = useState<'relevancia' | 'nome' | 'codigo'>('relevancia')
@@ -110,8 +110,10 @@ function TelaBusca({ navigate, instalarPWA }: { navigate: (t: Tela, p?: string) 
   }, [produtos, ordenacao])
 
   useEffect(() => {
-    db.produtos.orderBy('subgrupo').uniqueKeys().then(k => setMarcas(k.map(String)))
-    db.produtos.orderBy('grupo').uniqueKeys().then(k => setGrupos(k.map(String)))
+    db.produtos.orderBy('grupo').uniqueKeys().then(k => setGrupos(k.map(String).filter(Boolean)))
+    // só datas válidas ("NaT" ficaria na frente na ordenação)
+    db.produtos.orderBy('data_lancamento').reverse()
+      .filter(p => /^\d{4}-/.test(p.data_lancamento || '')).limit(6).toArray().then(setLancamentos)
   }, [])
 
   const buscar = useCallback(async (q: string) => {
@@ -123,113 +125,107 @@ function TelaBusca({ navigate, instalarPWA }: { navigate: (t: Tela, p?: string) 
 
   useEffect(() => {
     clearTimeout(debounce.current)
+    if (!termo) return
     debounce.current = setTimeout(() => buscar(termo), 400)
     return () => clearTimeout(debounce.current)
   }, [termo, buscar])
 
-  const handleMarca = async (m: string) => {
+  const filtrar = async (campo: 'subgrupo' | 'grupo', valor: string) => {
     setLoading(true)
-    const r = await db.produtos.where('subgrupo').equalsIgnoreCase(m).limit(60).toArray()
-    setProdutos(r); setAba('busca'); setLoading(false)
+    setFiltro(valor); setVerCategorias(false)
+    setProdutos(await db.produtos.where(campo).equalsIgnoreCase(valor).toArray())
+    setLoading(false)
   }
 
-  const handleGrupo = async (g: string) => {
-    setLoading(true)
-    const r = await db.produtos.where('grupo').equalsIgnoreCase(g).limit(60).toArray()
-    setProdutos(r); setAba('busca'); setLoading(false)
+  const limpar = () => {
+    clearTimeout(debounce.current)
+    setTermo(''); setFiltro(''); setVerCategorias(false); setProdutos([])
   }
+
+  const naInicial = !termo && !filtro && !verCategorias
 
   return (
     <div className="tela">
-      <div className="abas-row">
-        {(['busca','marca','grupo'] as AbaHome[]).map(a => (
-          <button key={a} className={`aba-btn${aba===a?' ativa':''}`} onClick={() => setAba(a)}>
-            {a === 'busca' ? t('tab.busca') : a === 'marca' ? 'Marca' : 'Categoria'}
-          </button>
-        ))}
-      </div>
+      <div className="busca-wrap">
+        <div className="busca-row">
+          <input className="busca-input" placeholder={t('busca.placeholder')}
+            value={termo} onChange={e => {
+              setTermo(e.target.value); setFiltro(''); setVerCategorias(false)
+              if (!e.target.value) setProdutos([])
+            }}
+            onKeyDown={e => { if (e.key === 'Enter') { clearTimeout(debounce.current); buscar(termo) }}}
+            autoCapitalize="characters" />
+          {!naInicial && <button className="btn-outline" aria-label={t('inicio.voltar')} onClick={limpar}>✕</button>}
+        </div>
 
-      {aba === 'busca' && (
-        <div className="busca-wrap">
-          <div className="busca-row">
-            <input className="busca-input" placeholder={t('busca.placeholder')}
-              value={termo} onChange={e => setTermo(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') { clearTimeout(debounce.current); buscar(termo) }}}
-              autoCapitalize="characters" />
-            {termo && <button className="btn-outline" onClick={() => { setTermo(''); setProdutos([]) }}>✕</button>}
-          </div>
+        {loading && <div className="loading-row"><div className="spinner" /><span>Buscando…</span></div>}
 
-          {loading && <div className="loading-row"><div className="spinner" /><span>Buscando…</span></div>}
-
-          {!loading && !termo && (
-            <div className="welcome-area">
-              <img src={BASE_BANNER} alt="MF Banner" className="welcome-banner" onError={e => { (e.target as HTMLImageElement).style.display='none' }} />
-              
-              {showInstallBanner && (
-                <div className="install-banner-card" onClick={instalarPWA}>
-                  <span className="install-banner-icon">📥</span>
-                  <div className="install-banner-text">
-                    <strong>Instalar Aplicativo</strong>
-                    <p>Adicione o catálogo à tela de início para acesso rápido e offline.</p>
-                  </div>
-                  <button className="install-close-btn" onClick={fecharInstallBanner} title="Fechar">✕</button>
+        {!loading && naInicial && (
+          <>
+            {showInstallBanner && (
+              <div className="install-banner-card" onClick={instalarPWA}>
+                <span className="install-banner-icon">📥</span>
+                <div className="install-banner-text">
+                  <strong>Instalar Aplicativo</strong>
+                  <p>Adicione o catálogo à tela de início para acesso rápido e offline.</p>
                 </div>
-              )}
-
-              <div className="welcome-card">
-                <h2>{t('busca.bem_vindo_titulo')}</h2>
-                <p>{t('busca.bem_vindo_desc')}</p>
+                <button className="install-close-btn" onClick={fecharInstallBanner} title="Fechar">✕</button>
               </div>
-              <div className="mini-cards">
-                <div className="mini-card"><span>⚡</span><div><b>{t('busca.card_sinc_titulo')}</b><p>{t('busca.card_sinc_desc')}</p></div></div>
-                <div className="mini-card"><span>🚛</span><div><b>{t('busca.card_reparos_titulo')}</b><p>{t('busca.card_reparos_desc')}</p></div></div>
-              </div>
+            )}
+            <HomeInicio
+              lancamentos={lancamentos}
+              grupos={grupos}
+              foto={codigo => <ImagemProduto codigo={codigo} size={96} />}
+              onProduto={codigo => navigate('produto', codigo)}
+              onMarca={m => filtrar('subgrupo', m)}
+              onGrupo={g => filtrar('grupo', g)}
+              onVerCategorias={() => setVerCategorias(true)}
+            />
+          </>
+        )}
+
+        {!loading && verCategorias && (
+          <>
+            <button type="button" className="inicio-ver" onClick={limpar}>← {t('inicio.voltar')}</button>
+            <div className="lista-simples">
+              {grupos.map(g => (
+                <button key={g} className="lista-item-btn" onClick={() => filtrar('grupo', g)}>
+                  <span>⚙️</span>{g}
+                </button>
+              ))}
             </div>
-          )}
+          </>
+        )}
 
-          {!loading && produtos.length > 0 && (
-            <div className="lista">
-              <div className="lista-toolbar">
-                <div className="lista-count">{produtos.length} resultado{produtos.length !== 1 ? 's' : ''}</div>
-                <label className="ordenacao-label">Ordenar por
-                  <select value={ordenacao} onChange={e => setOrdenacao(e.target.value as typeof ordenacao)}>
-                    <option value="relevancia">Relevância</option>
-                    <option value="nome">Nome</option>
-                    <option value="codigo">Código</option>
-                  </select>
-                </label>
-              </div>
-              {produtosOrdenados.map(p => <ProdutoCard key={p.codigo} p={p} onClick={() => navigate('produto', p.codigo)} />)}
+        {!loading && filtro && (
+          <div className="inicio-titulo-linha">
+            <h2 className="inicio-titulo">{filtro}</h2>
+            <button type="button" className="inicio-ver" onClick={limpar}>← {t('inicio.voltar')}</button>
+          </div>
+        )}
+
+        {!loading && !naInicial && !verCategorias && produtos.length > 0 && (
+          <div className="lista">
+            <div className="lista-toolbar">
+              <div className="lista-count">{produtos.length} resultado{produtos.length !== 1 ? 's' : ''}</div>
+              <label className="ordenacao-label">Ordenar por
+                <select value={ordenacao} onChange={e => setOrdenacao(e.target.value as typeof ordenacao)}>
+                  <option value="relevancia">Relevância</option>
+                  <option value="nome">Nome</option>
+                  <option value="codigo">Código</option>
+                </select>
+              </label>
             </div>
-          )}
+            {produtosOrdenados.map(p => <ProdutoCard key={p.codigo} p={p} onClick={() => navigate('produto', p.codigo)} />)}
+          </div>
+        )}
 
-          {!loading && termo && produtos.length === 0 && (
-            <div className="empty-state">
-              <span>🔍</span><p>Nenhum produto encontrado para "<b>{termo}</b>"</p>
-            </div>
-          )}
-        </div>
-      )}
-
-      {aba === 'marca' && (
-        <div className="lista-simples">
-          {marcas.filter(Boolean).map(m => (
-            <button key={m} className="lista-item-btn" onClick={() => handleMarca(m)}>
-              <span>🏷️</span>{m}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {aba === 'grupo' && (
-        <div className="lista-simples">
-          {grupos.filter(Boolean).map(g => (
-            <button key={g} className="lista-item-btn" onClick={() => handleGrupo(g)}>
-              <span>⚙️</span>{g}
-            </button>
-          ))}
-        </div>
-      )}
+        {!loading && (termo || filtro) && produtos.length === 0 && (
+          <div className="empty-state">
+            <span>🔍</span><p>Nenhum produto encontrado para "<b>{termo || filtro}</b>"</p>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -1342,7 +1338,7 @@ function TelaSobre({ onVoltar }: { onVoltar: () => void }) {
       <div className="sobre-logo-card">
         <img src={BASE_LOGO} alt="MF Logo" className="sobre-logo" onError={e => { (e.target as HTMLImageElement).style.display='none' }} />
         <strong>MF SISTEMAS AUTOMOTIVOS</strong>
-        <span>Catálogo Digital • Versão 7.3.0</span>
+        <span>Catálogo Digital • Versão 7.4.0</span>
       </div>
       <div className="sobre-card"><h3>🏢 A Nossa Empresa</h3><p>MF Freios é referência em reposição de autopeças para linha pesada — caminhões, ônibus, carretas e cavalos mecânicos. Especializada em freios a ar para Mercedes-Benz, Scania, Volvo, Ford, Volkswagen e Iveco.</p></div>
       <div className="sobre-card"><h3>✨ Nossos Diferenciais</h3>
@@ -1578,7 +1574,7 @@ function Drawer({ isOpen, onClose, navigate, theme, toggleTheme, instalarPWA, on
         </div>
         <div className="drawer-footer">
           <span>MF Freios © 2026</span>
-          <span>Versão 7.3.0</span>
+          <span>Versão 7.4.0</span>
         </div>
       </div>
 
